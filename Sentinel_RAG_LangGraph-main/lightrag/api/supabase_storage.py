@@ -106,10 +106,13 @@ class SupabaseDocumentStorage:
 
     @property
     def _headers(self) -> dict[str, str]:
-        return {
-            "apikey": self.config.service_role_key,
-            "Authorization": f"Bearer {self.config.service_role_key}",
-        }
+        key = self.config.service_role_key
+        headers = {"apikey": key}
+        # Modern Supabase secret keys are API keys, not signed JWTs.
+        # Legacy service_role JWTs still need the bearer header.
+        if not key.startswith("sb_secret_"):
+            headers["Authorization"] = f"Bearer {key}"
+        return headers
 
     def _folder(self, state: str) -> str:
         if state not in {"pending", "processed"}:
@@ -144,8 +147,53 @@ class SupabaseDocumentStorage:
     def _raise_for_status(response: httpx.Response, action: str) -> None:
         if response.is_success:
             return
+        # Report known error categories, not arbitrary response bodies that
+        # can contain credentials, object names, or other sensitive values.
+        details = {
+            "nosuchbucket": "bucket not found or inaccessible",
+            "invalidbucketname": "invalid bucket name",
+            "invalidjwt": "invalid JWT or API key",
+            "accessdenied": "access denied; check server API key",
+            "invalidmimetype": "file MIME type not allowed",
+            "entitytoolarge": "file exceeds storage size limit",
+            "missingcontentlength": "missing Content-Length header",
+            "invalidkey": "invalid object path",
+            "invalidrequest": "invalid upload request",
+            "missingparameter": "required parameter missing",
+            "resourcealreadyexists": "object already exists",
+            "keyalreadyexists": "object already exists",
+        }
+        reason = None
+        try:
+            payload = response.json()
+            if isinstance(payload, dict):
+                for field in ("code", "error", "message"):
+                    value = payload.get(field)
+                    if not isinstance(value, str):
+                        continue
+                    normalized = value.lower().strip()
+                    reason = details.get(normalized)
+                    if reason:
+                        break
+                    for phrase, category in (
+                        ("bucket not found", "nosuchbucket"),
+                        ("invalid jwt", "invalidjwt"),
+                        ("invalid api key", "invalidjwt"),
+                        ("row-level security", "accessdenied"),
+                        ("mime type", "invalidmimetype"),
+                        ("content-length", "missingcontentlength"),
+                        ("exceeded", "entitytoolarge"),
+                    ):
+                        if phrase in normalized:
+                            reason = details[category]
+                            break
+                    if reason:
+                        break
+        except (ValueError, httpx.ResponseNotRead):
+            pass
+        suffix = f" ({reason})" if reason else ""
         raise SupabaseStorageError(
-            f"Supabase Storage {action} failed with HTTP {response.status_code}"
+            f"Supabase Storage {action} failed with HTTP {response.status_code}{suffix}"
         )
 
     async def upload_file(
@@ -162,6 +210,7 @@ class SupabaseDocumentStorage:
         content_type = mimetypes.guess_type(path.name)[0] or "application/octet-stream"
         headers = {
             "content-type": content_type,
+            "content-length": str(path.stat().st_size),
             "cache-control": "no-store",
             "x-upsert": "true",
         }
