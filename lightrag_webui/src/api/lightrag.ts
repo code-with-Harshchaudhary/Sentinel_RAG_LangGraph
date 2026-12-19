@@ -322,6 +322,8 @@ export type StatusCountsResponse = {
 
 export type AuthStatusResponse = {
   auth_configured: boolean
+  api_key_configured?: boolean
+  authenticated?: boolean
   access_token?: string
   token_type?: string
   auth_mode?: 'enabled' | 'disabled'
@@ -382,25 +384,20 @@ const silentRefreshGuestToken = async (): Promise<string> => {
   isRefreshingGuestToken = true;
   refreshTokenPromise = (async () => {
     try {
-      // Call /auth-status to get new guest token
-      const response = await axios.get('/auth-status', {
-        baseURL: backendBaseUrl,
-        // This request must skip the interceptor to avoid adding expired token
-        headers: { 'X-Skip-Interceptor': 'true' }
-      });
-
-      if (response.data.access_token && !response.data.auth_configured) {
-        const newToken = response.data.access_token;
+      // A guest token is not sufficient when an API key protects the server.
+      const status = await getAuthStatus(false);
+      if (status.access_token && !status.auth_configured && status.authenticated) {
+        const newToken = status.access_token;
         // Update localStorage
         localStorage.setItem('LIGHTRAG-API-TOKEN', newToken);
         // Update auth state
         useAuthStore.getState().login(
           newToken,
           true,
-          response.data.core_version,
-          response.data.api_version,
-          response.data.webui_title || null,
-          response.data.webui_description || null
+          status.core_version,
+          status.api_version,
+          status.webui_title || null,
+          status.webui_description || null
         );
         return newToken;
       } else {
@@ -509,7 +506,7 @@ axiosInstance.interceptors.response.use(
             // Retry original request
             return axiosInstance(originalRequest);
           } catch (refreshError) {
-            console.error('Failed to refresh guest token:', refreshError);
+            console.error('Failed to refresh guest token:', errorMessage(refreshError));
             // Refresh failed, navigate to login
             navigationService.navigateToLogin();
             return Promise.reject(new Error('Failed to refresh authentication'));
@@ -519,6 +516,11 @@ axiosInstance.interceptors.response.use(
         // 5. Non-guest mode: navigate to login page
         navigationService.navigateToLogin();
         return Promise.reject(new Error('Authentication required'));
+      }
+      if (error.response.status === 403 &&
+          [InvalidApiKeyError, RequireApiKeError].includes((error.response.data as { detail?: string })?.detail || '')) {
+        useSettingsStore.getState().setApiKey(null)
+        navigationService.navigateToLogin()
       }
       throw new Error(
         `${error.response.status} ${error.response.statusText}\n${JSON.stringify(
@@ -729,6 +731,10 @@ function _classifyStreamError(
 
   const message = errorMessage(error);
 
+  if (message.includes('Model provider credentials are invalid or missing.')) {
+    return 'Gemini credentials are invalid or missing. Update the backend API key and retry.'
+  }
+
   if (message === 'Authentication required') {
     return 'Authentication required';
   }
@@ -782,6 +788,15 @@ async function _throwStreamHttpError(response: Response): Promise<never> {
     errorBody = await response.text();
   } catch {
     /* ignore */
+  }
+  if (response.status === 403) {
+    let detail: unknown
+    try { detail = JSON.parse(errorBody)?.detail } catch { /* non-JSON response */ }
+    if (detail === InvalidApiKeyError || detail === RequireApiKeError) {
+      useSettingsStore.getState().setApiKey(null)
+      navigationService.navigateToLogin()
+      throw new Error('Authentication required')
+    }
   }
   throw new Error(
     `${response.status} ${response.statusText}\n${JSON.stringify({ error: errorBody })}\n${backendBaseUrl}/query/stream`
@@ -842,7 +857,7 @@ export const queryTextStream = async (
             }
             console.error(
               'Failed to refresh guest token for streaming:',
-              refreshError
+              errorMessage(refreshError)
             );
             navigationService.navigateToLogin();
             throw new Error('Failed to refresh authentication', {
@@ -954,62 +969,30 @@ export const deleteDocuments = async (
   return response.data
 }
 
-export const getAuthStatus = async (): Promise<AuthStatusResponse> => {
-  try {
-    // Add a timeout to the request to prevent hanging
-    const response = await axiosInstance.get('/auth-status', {
-      timeout: 5000, // 5 second timeout
-      headers: {
-        'Accept': 'application/json' // Explicitly request JSON
-      }
-    });
+// A free-tier backend may need time to start. Never guess the login mode
+// after a failed network request or an HTML response from a misconfigured URL.
+const AUTH_TIMEOUT_MS = 90000
 
-    // Check if response is HTML (which indicates a redirect or wrong endpoint)
-    const contentTypeHeader = response.headers['content-type'];
-    const contentType = typeof contentTypeHeader === 'string' ? contentTypeHeader : '';
-    if (contentType.includes('text/html')) {
-      console.warn('Received HTML response instead of JSON for auth-status endpoint');
-      return {
-        auth_configured: true,
-        auth_mode: 'enabled'
-      };
-    }
-
-    // Strict validation of the response data
-    if (response.data &&
-        typeof response.data === 'object' &&
-        'auth_configured' in response.data &&
-        typeof response.data.auth_configured === 'boolean') {
-
-      // For unconfigured auth, ensure we have an access token
-      if (!response.data.auth_configured) {
-        if (response.data.access_token && typeof response.data.access_token === 'string') {
-          return response.data;
-        } else {
-          console.warn('Auth not configured but no valid access token provided');
-        }
-      } else {
-        // For configured auth, just return the data
-        return response.data;
-      }
-    }
-
-    // If response data is invalid but we got a response, log it
-    console.warn('Received invalid auth status response:', response.data);
-
-    // Default to auth configured if response is invalid
-    return {
-      auth_configured: true,
-      auth_mode: 'enabled'
-    };
-  } catch (error) {
-    // If the request fails, assume authentication is configured
-    console.error('Failed to get auth status:', errorMessage(error));
-    return {
-      auth_configured: true,
-      auth_mode: 'enabled'
-    };
+export const getAuthStatus = async (
+  includeSession = true,
+  signal?: AbortSignal
+): Promise<AuthStatusResponse> => {
+  const headers: Record<string, string> = { Accept: 'application/json' }
+  const key = useSettingsStore.getState().apiKey
+  const token = includeSession ? localStorage.getItem('LIGHTRAG-API-TOKEN') : null
+  if (key) headers['X-API-Key'] = key
+  if (token) headers.Authorization = `Bearer ${token}`
+  const response = await axios.get<AuthStatusResponse>('/auth-status', {
+    baseURL: backendBaseUrl, timeout: AUTH_TIMEOUT_MS, headers, signal
+  })
+  const status = response.data
+  if (!status || typeof status.auth_configured !== 'boolean' ||
+      typeof status.api_key_configured !== 'boolean' ||
+      typeof status.authenticated !== 'boolean' ||
+      (!status.auth_configured && typeof status.access_token !== 'string')) {
+    throw new Error('Invalid authentication status. Check the backend URL and deploy matching frontend/backend versions.')
   }
+  return status
 }
 
 export const getPipelineStatus = async (): Promise<PipelineStatusResponse> => {
@@ -1031,11 +1014,44 @@ export const loginToServer = async (username: string, password: string): Promise
   formData.append('password', password);
   formData.append('grant_type', 'password');
 
-  const response = await axiosInstance.post('/login', formData, {
+  const response = await axios.post<LoginResponse>('/login', formData, {
+    baseURL: backendBaseUrl, timeout: AUTH_TIMEOUT_MS,
     headers: { 'Content-Type': 'application/x-www-form-urlencoded' }
   });
-
+  if (!response.data || typeof response.data.access_token !== 'string' ||
+      response.data.auth_mode !== 'enabled') {
+    throw new Error('Unexpected login response; verify the server authentication mode.')
+  }
   return response.data;
+}
+
+/**
+ * Validate an API key without installing it in the shared request interceptor.
+ * A stale persisted key must not overwrite the candidate key being tested.
+ */
+export const loginWithApiKey = async (apiKey: string): Promise<AuthStatusResponse> => {
+  const response = await axios.get<AuthStatusResponse>('/auth-status', {
+    baseURL: backendBaseUrl,
+    timeout: AUTH_TIMEOUT_MS,
+    headers: {
+      'Accept': 'application/json',
+      'X-API-Key': apiKey
+    }
+  })
+
+  if (!response.data || response.data.auth_configured !== false ||
+      response.data.api_key_configured !== true || typeof response.data.authenticated !== 'boolean') {
+    throw new Error('Unexpected authentication status; verify the backend URL and version.')
+  }
+  if (!response.data.authenticated) {
+    throw new Error('Invalid API key')
+  }
+
+  if (!response.data.access_token) {
+    throw new Error('The server did not return a session token')
+  }
+
+  return response.data
 }
 
 /**

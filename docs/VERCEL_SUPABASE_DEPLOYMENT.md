@@ -96,3 +96,45 @@ The local Render filesystem remains temporary working space. No Supabase credent
 ## Limits of the free setup
 
 Render's free instance sleeps after inactivity and has limited memory. Cold starts can take around a minute, and large PDFs or simultaneous ingestion may exceed available resources. Keep `MAX_PARALLEL_INSERT=1`, start with small files, and upgrade the backend when reliability or traffic matters.
+
+## Repair and redeploy checklist
+
+The outer repository root is the authoritative deployment source. The legacy
+`Sentinel_RAG_LangGraph-main/` folder may contain local documents, `.env`, and
+installed dependencies. The Docker build now excludes that directory; do not
+delete the directory or its data. After verifying the root source, run the
+following from the outer repository root to stop tracking the duplicate copy
+without deleting local files:
+
+```powershell
+git rm -r --cached -- Sentinel_RAG_LangGraph-main
+git add -A
+git diff --cached --stat
+git commit -m "Repair login and Gemini document retrieval"
+git push origin main
+```
+
+Review the staged changes before committing and never force-push. Deploy Render
+and Vercel from the same commit. Render uses repository root `.`; Vercel uses
+`lightrag_webui` as its Root Directory and `bun run build:vercel` as its command.
+The Vercel build now requires an HTTPS `VITE_BACKEND_URL` and stops instead of
+silently building a frontend pointing at itself. Set the actual production URL.
+
+In Render, verify `GEMINI_API_KEY` is a real, active Google AI Studio key and
+that no obsolete `LLM_BINDING_API_KEY`/`EMBEDDING_BINDING_API_KEY` overrides it.
+Keep `LIGHTRAG_API_KEY` as an independent random access key. Check `CORS_ORIGINS`
+is your exact Vercel origin, without a trailing slash. Never put model or
+Supabase service credentials in Vercel or commit them.
+
+After Render is healthy, redeploy Vercel and open the site in an incognito
+window. The login must offer the Render API key for a key-only backend. Verify
+that an incorrect key is refused and the correct key opens Documents. Upload a
+small non-sensitive text file, wait for `processed`, and query a fact from that
+file in `naive` and `mix` modes. Check the references. Reprocess failed documents
+only after the provider key is valid; do not clear the existing knowledge base.
+
+A public `/health` HTTP 200 is a liveness check, not proof of provider access.
+The updated query API returns a safe 503 with credential guidance when Gemini
+rejects its key. Check the Render logs for other model, quota, PostgreSQL or
+Supabase errors. A successful live upload and query are required before declaring
+the deployment repaired.

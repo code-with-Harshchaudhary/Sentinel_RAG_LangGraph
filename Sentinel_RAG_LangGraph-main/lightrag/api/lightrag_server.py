@@ -2516,7 +2516,11 @@ def create_app(args):
                 "auth_mode": "disabled",
                 "api_key_configured": bool(api_key),
                 "authenticated": authenticated,
-                "message": "Authentication is disabled. Using guest access.",
+                "message": (
+                    "API key authentication is required."
+                    if api_key
+                    else "Authentication is disabled. Using guest access."
+                ),
                 "core_version": core_version,
                 "api_version": api_version_display,
                 "webui_title": webui_title,

@@ -1,9 +1,10 @@
-import { useState, useEffect, useRef } from 'react'
+import { useState, useEffect } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { useAuthStore } from '@/stores/state'
 import { useSettingsStore } from '@/stores/settings'
 import { loginToServer, loginWithApiKey, getAuthStatus } from '@/api/lightrag'
 import { toast } from 'sonner'
+import axios from 'axios'
 import { useTranslation } from 'react-i18next'
 import { Card, CardContent, CardHeader } from '@/components/ui/Card'
 import Input from '@/components/ui/Input'
@@ -20,80 +21,55 @@ const LoginPage = () => {
   const [apiKey, setApiKey] = useState('')
   const [apiKeyMode, setApiKeyMode] = useState(false)
   const [checkingAuth, setCheckingAuth] = useState(true)
-  const authCheckRef = useRef(false); // Prevent duplicate calls in Vite dev mode
+  const [authError, setAuthError] = useState(false)
+  const [retryCount, setRetryCount] = useState(0)
 
   useEffect(() => {
-    console.log('LoginPage mounted')
-  }, []);
-
-  // Check if authentication is configured, skip login if not
-  useEffect(() => {
-
+    const controller = new AbortController()
     const checkAuthConfig = async () => {
-      // Prevent duplicate calls in Vite dev mode
-      if (authCheckRef.current) {
-        return;
-      }
-      authCheckRef.current = true;
-
+      setCheckingAuth(true)
+      setAuthError(false)
       try {
-        // If already authenticated, redirect to home
         if (isAuthenticated) {
           navigate('/')
           return
         }
-
-        // Check auth status
-        const status = await getAuthStatus()
-
-        // An API-key-only deployment cannot use the username/password form.
-        // Collect and validate the key before mounting the protected app; if we
-        // enter with only the guest token, its first request returns 403 and
-        // sends the browser back to this page in a loop.
+        const status = await getAuthStatus(false, controller.signal)
+        if (controller.signal.aborted) return
         if (!status.auth_configured && status.api_key_configured) {
           setApiKeyMode(true)
           setApiKey(useSettingsStore.getState().apiKey || '')
-          setCheckingAuth(false)
           return
         }
-
-        // Set session flag for version check to avoid duplicate checks in App component
-        if (status.core_version || status.api_version) {
-          sessionStorage.setItem('VERSION_CHECKED_FROM_LOGIN', 'true');
-        }
-
-        if (!status.auth_configured && status.access_token) {
-          // If auth is not configured, use the guest token and redirect
-          login(status.access_token, true, status.core_version, status.api_version, status.webui_title || null, status.webui_description || null)
-          if (status.message) {
-            toast.info(status.message)
-          }
+        setApiKeyMode(false)
+        if (!status.auth_configured && status.authenticated && status.access_token) {
+          sessionStorage.setItem('VERSION_CHECKED_FROM_LOGIN', 'true')
+          login(status.access_token, true, status.core_version, status.api_version,
+            status.webui_title || null, status.webui_description || null)
           navigate('/')
-          return
         }
-
-        // Only set checkingAuth to false if we need to show the login page
-        setCheckingAuth(false);
-
-      } catch (error) {
-        console.error('Failed to check auth configuration:', error)
-        // Also set checkingAuth to false in case of error
-        setCheckingAuth(false);
+      } catch {
+        if (!controller.signal.aborted) setAuthError(true)
+      } finally {
+        if (!controller.signal.aborted) setCheckingAuth(false)
       }
-      // Removed finally block as we're setting checkingAuth earlier
     }
+    void checkAuthConfig()
+    return () => controller.abort()
+  }, [isAuthenticated, login, navigate, retryCount])
 
-    // Execute immediately
-    checkAuthConfig()
-
-    // Cleanup function to prevent state updates after unmount
-    return () => {
-    }
-  }, [isAuthenticated, login, navigate])
-
-  // Don't render anything while checking auth
-  if (checkingAuth) {
-    return null
+  if (checkingAuth || authError) {
+    return (
+      <div className="flex min-h-screen items-center justify-center p-6">
+        <Card className="w-full max-w-[480px] p-6 space-y-4 text-center">
+          <h1 className="text-xl font-semibold">Sentinel RAG Ops</h1>
+          <p role="status" className="text-muted-foreground text-sm">
+            {checkingAuth ? t('login.connecting') : t('login.connectionError')}
+          </p>
+          {authError && <Button onClick={() => setRetryCount(n => n + 1)}>{t('login.retry')}</Button>}
+        </Card>
+      </div>
+    )
   }
 
   const handleSubmit = async (e: React.FormEvent<HTMLFormElement>) => {
@@ -120,10 +96,10 @@ const LoginPage = () => {
         toast.success(t('login.successMessage'))
         navigate('/')
       } catch (error) {
-        console.error('API key login failed:', error)
-        useSettingsStore.getState().setApiKey(null)
+        const invalidKey = error instanceof Error && error.message === 'Invalid API key'
+        if (invalidKey) useSettingsStore.getState().setApiKey(null)
         useAuthStore.getState().logout()
-        toast.error(t('login.errorInvalidApiKey'))
+        toast.error(t(invalidKey ? 'login.errorInvalidApiKey' : 'login.connectionError'))
       } finally {
         setLoading(false)
       }
@@ -176,8 +152,9 @@ const LoginPage = () => {
       // Navigate to home page after successful login
       navigate('/')
     } catch (error) {
-      console.error('Login failed...', error)
-      toast.error(t('login.errorInvalidCredentials'))
+      const status = axios.isAxiosError(error) ? error.response?.status : undefined
+      toast.error(t(status === 401 ? 'login.errorInvalidCredentials' :
+        status === 429 ? 'login.rateLimited' : 'login.connectionError'))
 
       // Clear any existing auth state
       useAuthStore.getState().logout()

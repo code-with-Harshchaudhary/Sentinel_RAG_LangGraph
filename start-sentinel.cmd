@@ -2,8 +2,18 @@
 setlocal
 cd /d "%~dp0"
 
+set "UV_EXE=uv"
 where uv >nul 2>nul
 if errorlevel 1 (
+  set "UV_EXE="
+  rem WinGet can install uv without creating its command link until the next
+  rem terminal session. Fall back to the package executable in that case.
+  for /d %%D in ("%LOCALAPPDATA%\Microsoft\WinGet\Packages\astral-sh.uv_*") do (
+    if exist "%%~fD\uv.exe" set "UV_EXE=%%~fD\uv.exe"
+  )
+)
+
+if not defined UV_EXE (
   echo [Sentinel] Python tool "uv" is not installed or is not on PATH.
   echo Install it from https://docs.astral.sh/uv/ and run this file again.
   pause
@@ -42,7 +52,7 @@ echo.
 echo [Sentinel] Starting at http://127.0.0.1:9621/webui/
 echo [Sentinel] Press Ctrl+C to stop.
 echo.
-uv run sentinel-rag-server --host 127.0.0.1 --port 9621
+"%UV_EXE%" run --extra api --extra postgres sentinel-rag-server --host 127.0.0.1 --port 9621
 exit /b %errorlevel%
 
 :frontend_error

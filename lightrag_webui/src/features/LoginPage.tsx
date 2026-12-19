@@ -1,9 +1,10 @@
-import { useState, useEffect, useRef } from 'react'
+import { useState, useEffect } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { useAuthStore } from '@/stores/state'
 import { useSettingsStore } from '@/stores/settings'
-import { loginToServer, getAuthStatus } from '@/api/lightrag'
+import { loginToServer, loginWithApiKey, getAuthStatus } from '@/api/lightrag'
 import { toast } from 'sonner'
+import axios from 'axios'
 import { useTranslation } from 'react-i18next'
 import { Card, CardContent, CardHeader } from '@/components/ui/Card'
 import Input from '@/components/ui/Input'
@@ -17,74 +18,94 @@ const LoginPage = () => {
   const [loading, setLoading] = useState(false)
   const [username, setUsername] = useState('')
   const [password, setPassword] = useState('')
+  const [apiKey, setApiKey] = useState('')
+  const [apiKeyMode, setApiKeyMode] = useState(false)
   const [checkingAuth, setCheckingAuth] = useState(true)
-  const authCheckRef = useRef(false); // Prevent duplicate calls in Vite dev mode
+  const [authError, setAuthError] = useState(false)
+  const [retryCount, setRetryCount] = useState(0)
 
   useEffect(() => {
-    console.log('LoginPage mounted')
-  }, []);
-
-  // Check if authentication is configured, skip login if not
-  useEffect(() => {
-
+    const controller = new AbortController()
     const checkAuthConfig = async () => {
-      // Prevent duplicate calls in Vite dev mode
-      if (authCheckRef.current) {
-        return;
-      }
-      authCheckRef.current = true;
-
+      setCheckingAuth(true)
+      setAuthError(false)
       try {
-        // If already authenticated, redirect to home
         if (isAuthenticated) {
           navigate('/')
           return
         }
-
-        // Check auth status
-        const status = await getAuthStatus()
-
-        // Set session flag for version check to avoid duplicate checks in App component
-        if (status.core_version || status.api_version) {
-          sessionStorage.setItem('VERSION_CHECKED_FROM_LOGIN', 'true');
-        }
-
-        if (!status.auth_configured && status.access_token) {
-          // If auth is not configured, use the guest token and redirect
-          login(status.access_token, true, status.core_version, status.api_version, status.webui_title || null, status.webui_description || null)
-          if (status.message) {
-            toast.info(status.message)
-          }
-          navigate('/')
+        const status = await getAuthStatus(false, controller.signal)
+        if (controller.signal.aborted) return
+        if (!status.auth_configured && status.api_key_configured) {
+          setApiKeyMode(true)
+          setApiKey(useSettingsStore.getState().apiKey || '')
           return
         }
-
-        // Only set checkingAuth to false if we need to show the login page
-        setCheckingAuth(false);
-
-      } catch (error) {
-        console.error('Failed to check auth configuration:', error)
-        // Also set checkingAuth to false in case of error
-        setCheckingAuth(false);
+        setApiKeyMode(false)
+        if (!status.auth_configured && status.authenticated && status.access_token) {
+          sessionStorage.setItem('VERSION_CHECKED_FROM_LOGIN', 'true')
+          login(status.access_token, true, status.core_version, status.api_version,
+            status.webui_title || null, status.webui_description || null)
+          navigate('/')
+        }
+      } catch {
+        if (!controller.signal.aborted) setAuthError(true)
+      } finally {
+        if (!controller.signal.aborted) setCheckingAuth(false)
       }
-      // Removed finally block as we're setting checkingAuth earlier
     }
+    void checkAuthConfig()
+    return () => controller.abort()
+  }, [isAuthenticated, login, navigate, retryCount])
 
-    // Execute immediately
-    checkAuthConfig()
-
-    // Cleanup function to prevent state updates after unmount
-    return () => {
-    }
-  }, [isAuthenticated, login, navigate])
-
-  // Don't render anything while checking auth
-  if (checkingAuth) {
-    return null
+  if (checkingAuth || authError) {
+    return (
+      <div className="flex min-h-screen items-center justify-center p-6">
+        <Card className="w-full max-w-[480px] p-6 space-y-4 text-center">
+          <h1 className="text-xl font-semibold">Sentinel RAG Ops</h1>
+          <p role="status" className="text-muted-foreground text-sm">
+            {checkingAuth ? t('login.connecting') : t('login.connectionError')}
+          </p>
+          {authError && <Button onClick={() => setRetryCount(n => n + 1)}>{t('login.retry')}</Button>}
+        </Card>
+      </div>
+    )
   }
 
   const handleSubmit = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault()
+    if (apiKeyMode) {
+      if (!apiKey.trim()) {
+        toast.error(t('login.errorEmptyApiKey'))
+        return
+      }
+
+      try {
+        setLoading(true)
+        const response = await loginWithApiKey(apiKey.trim())
+        useSettingsStore.getState().setApiKey(apiKey.trim())
+        login(
+          response.access_token!,
+          true,
+          response.core_version,
+          response.api_version,
+          response.webui_title || null,
+          response.webui_description || null
+        )
+        sessionStorage.setItem('VERSION_CHECKED_FROM_LOGIN', 'true')
+        toast.success(t('login.successMessage'))
+        navigate('/')
+      } catch (error) {
+        const invalidKey = error instanceof Error && error.message === 'Invalid API key'
+        if (invalidKey) useSettingsStore.getState().setApiKey(null)
+        useAuthStore.getState().logout()
+        toast.error(t(invalidKey ? 'login.errorInvalidApiKey' : 'login.connectionError'))
+      } finally {
+        setLoading(false)
+      }
+      return
+    }
+
     if (!username || !password) {
       toast.error(t('login.errorEmptyFields'))
       return
@@ -131,8 +152,9 @@ const LoginPage = () => {
       // Navigate to home page after successful login
       navigate('/')
     } catch (error) {
-      console.error('Login failed...', error)
-      toast.error(t('login.errorInvalidCredentials'))
+      const status = axios.isAxiosError(error) ? error.response?.status : undefined
+      toast.error(t(status === 401 ? 'login.errorInvalidCredentials' :
+        status === 429 ? 'login.rateLimited' : 'login.connectionError'))
 
       // Clear any existing auth state
       useAuthStore.getState().logout()
@@ -157,40 +179,61 @@ const LoginPage = () => {
             <div className="text-center space-y-2">
               <h1 className="text-3xl font-bold tracking-tight">Sentinel RAG Ops</h1>
               <p className="text-muted-foreground text-sm">
-                {t('login.description')}
+                {apiKeyMode ? t('login.apiKeyDescription') : t('login.description')}
               </p>
             </div>
           </div>
         </CardHeader>
         <CardContent className="px-8 pb-8">
           <form onSubmit={handleSubmit} className="space-y-6">
-            <div className="flex items-center gap-4">
-              <label htmlFor="username-input" className="text-sm font-medium w-16 shrink-0">
-                {t('login.username')}
-              </label>
-              <Input
-                id="username-input"
-                placeholder={t('login.usernamePlaceholder')}
-                value={username}
-                onChange={(e) => setUsername(e.target.value)}
-                required
-                className="h-11 flex-1"
-              />
-            </div>
-            <div className="flex items-center gap-4">
-              <label htmlFor="password-input" className="text-sm font-medium w-16 shrink-0">
-                {t('login.password')}
-              </label>
-              <Input
-                id="password-input"
-                type="password"
-                placeholder={t('login.passwordPlaceholder')}
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-                required
-                className="h-11 flex-1"
-              />
-            </div>
+            {apiKeyMode ? (
+              <div className="space-y-2">
+                <label htmlFor="api-key-input" className="text-sm font-medium">
+                  {t('login.apiKey')}
+                </label>
+                <Input
+                  id="api-key-input"
+                  type="password"
+                  placeholder={t('login.apiKeyPlaceholder')}
+                  value={apiKey}
+                  onChange={(e) => setApiKey(e.target.value)}
+                  autoComplete="off"
+                  required
+                  autoFocus
+                  className="h-11 w-full"
+                />
+              </div>
+            ) : (
+              <>
+                <div className="flex items-center gap-4">
+                  <label htmlFor="username-input" className="text-sm font-medium w-16 shrink-0">
+                    {t('login.username')}
+                  </label>
+                  <Input
+                    id="username-input"
+                    placeholder={t('login.usernamePlaceholder')}
+                    value={username}
+                    onChange={(e) => setUsername(e.target.value)}
+                    required
+                    className="h-11 flex-1"
+                  />
+                </div>
+                <div className="flex items-center gap-4">
+                  <label htmlFor="password-input" className="text-sm font-medium w-16 shrink-0">
+                    {t('login.password')}
+                  </label>
+                  <Input
+                    id="password-input"
+                    type="password"
+                    placeholder={t('login.passwordPlaceholder')}
+                    value={password}
+                    onChange={(e) => setPassword(e.target.value)}
+                    required
+                    className="h-11 flex-1"
+                  />
+                </div>
+              </>
+            )}
             <Button
               type="submit"
               className="w-full h-11 text-base font-medium mt-2"

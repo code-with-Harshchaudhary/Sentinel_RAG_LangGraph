@@ -105,19 +105,18 @@ function App() {
       if (versionCheckRef.current) return;
       versionCheckRef.current = true;
 
-      // Check if version info was already obtained in login page
-      const versionCheckedFromLogin = sessionStorage.getItem('VERSION_CHECKED_FROM_LOGIN') === 'true';
-      if (versionCheckedFromLogin) {
-        setInitializing(false); // Skip initialization if already checked
-        return;
-      }
-
       try {
         setInitializing(true); // Start initialization
 
         // Get version info
         const token = localStorage.getItem('LIGHTRAG-API-TOKEN');
         const status = await getAuthStatus();
+
+        // A persisted token is not proof of an authenticated server session.
+        if (!status.authenticated || (status.auth_configured && useAuthStore.getState().isGuestMode)) {
+          useAuthStore.getState().logout()
+          return
+        }
 
         // If auth is not configured and a new token is returned, use the new token
         if (!status.auth_configured && status.access_token) {
@@ -145,7 +144,8 @@ function App() {
         // Set flag to indicate version info has been checked
         sessionStorage.setItem('VERSION_CHECKED_FROM_LOGIN', 'true');
       } catch (error) {
-        console.error('Failed to get version info:', error);
+        console.error('Failed to verify server session:', error instanceof Error ? error.message : 'Unknown error');
+        useAuthStore.getState().logout();
       } finally {
         // Ensure initializing is set to false even if there's an error
         setInitializing(false);

@@ -44,6 +44,13 @@ function lightragRuntimeConfigPlugin(env: Record<string, string>): Plugin {
 // https://vite.dev/config/
 export default defineConfig(({ mode }) => {
   const env = loadEnv(mode, process.cwd(), '')
+  if (mode === 'vercel') {
+    const backend = env.VITE_BACKEND_URL?.trim()
+    if (!backend || !/^https:\/\/[^/\s]+/i.test(backend)) {
+      throw new Error('Vercel build requires VITE_BACKEND_URL=https://<your-backend-host>. Set it in Vercel Project Settings.')
+    }
+  }
+
 
   // Dev-only: prefix every proxied endpoint with the simulated site
   // prefix so e.g. `/site01/documents/...` is forwarded to the backend

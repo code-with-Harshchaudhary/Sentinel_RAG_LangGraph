@@ -137,6 +137,35 @@ def test_login_correct_password_returns_token(monkeypatch):
     assert body["auth_mode"] == "enabled"
 
 
+def test_auth_status_identifies_api_key_only_mode(monkeypatch):
+    """The WebUI must collect the API key before mounting protected views.
+
+    Without this capability signal it mistakes API-key-only mode for an open
+    server, installs the public guest token, and is redirected back to login by
+    the first protected request.
+    """
+    monkeypatch.setenv("LIGHTRAG_API_KEY", "operator-secret-key")
+    _server, app = _build_server(monkeypatch)
+    client = TestClient(app)
+
+    anonymous = client.get("/auth-status")
+    assert anonymous.status_code == 200
+    assert anonymous.json()["auth_configured"] is False
+    assert anonymous.json()["api_key_configured"] is True
+    assert anonymous.json()["authenticated"] is False
+    assert anonymous.json()["access_token"]
+
+    invalid = client.get("/auth-status", headers={"X-API-Key": "wrong"})
+    assert invalid.status_code == 200
+    assert invalid.json()["authenticated"] is False
+
+    valid = client.get(
+        "/auth-status", headers={"X-API-Key": "operator-secret-key"}
+    )
+    assert valid.status_code == 200
+    assert valid.json()["authenticated"] is True
+
+
 def test_login_wrong_password_is_401(monkeypatch):
     """A wrong password must be rejected. This also guards the ``await``: if the
     to_thread call were not awaited, ``password_ok`` would be a truthy coroutine

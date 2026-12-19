@@ -23,7 +23,7 @@ from tenacity import (
     retry_if_exception_type,
 )
 
-from lightrag.exceptions import EmptyTruncatedResponseError
+from lightrag.exceptions import EmptyTruncatedResponseError, ProviderConfigurationError
 from lightrag.utils import (
     TruncatedResponse,
     empty_length_truncated_hint,
@@ -43,6 +43,7 @@ if not pm.is_installed("google-api-core"):
     pm.install("google-api-core")
 
 from google import genai  # type: ignore
+from google.genai import errors as genai_errors
 from google.genai import types  # type: ignore
 from google.api_core import exceptions as google_api_exceptions  # type: ignore
 
@@ -140,13 +141,28 @@ def _ensure_api_key(api_key: str | None) -> str:
         # Return empty string for Vertex AI mode (not used)
         return ""
 
-    key = api_key or os.getenv("LLM_BINDING_API_KEY") or os.getenv("GEMINI_API_KEY")
-    if not key:
-        raise ValueError(
-            "Gemini API key not provided. "
-            "Set LLM_BINDING_API_KEY or GEMINI_API_KEY in the environment."
+    key = (
+        api_key or os.getenv("LLM_BINDING_API_KEY") or os.getenv("GEMINI_API_KEY") or ""
+    ).strip()
+    if not key or key.upper().startswith(("REPLACE_WITH_", "YOUR_GEMINI_API_KEY")):
+        raise ProviderConfigurationError(
+            "Gemini API key is missing or is a placeholder. Set a valid "
+            "GEMINI_API_KEY (or binding-specific key) in the backend environment."
         )
     return key
+
+
+def _check_gemini_client_error(exc: Exception) -> None:
+    """Map rejected credentials to a safe, actionable provider error."""
+    if isinstance(exc, genai_errors.ClientError) and (
+        getattr(exc, "code", None) == 401
+        or "API_KEY_INVALID" in str(exc)
+        or "API key not valid" in str(exc)
+    ):
+        raise ProviderConfigurationError(
+            "Gemini rejected the backend API key. Replace GEMINI_API_KEY "
+            "or the binding-specific key, then reprocess failed documents."
+        ) from exc
 
 
 def _build_generation_config(
@@ -501,13 +517,14 @@ async def gemini_complete_if_cache(
                     yield "</think>"
                     cot_active = False
 
-            except Exception:
+            except Exception as exc:
                 # Try to close COT tag before re-raising
                 if cot_active:
                     try:
                         yield "</think>"
                     except Exception:
                         pass
+                _check_gemini_client_error(exc)
                 raise
             finally:
                 # Track token usage after streaming completes
@@ -529,7 +546,11 @@ async def gemini_complete_if_cache(
         return _async_stream()
 
     # Non-streaming: use native async client
-    response = await client.aio.models.generate_content(**request_kwargs)
+    try:
+        response = await client.aio.models.generate_content(**request_kwargs)
+    except genai_errors.ClientError as exc:
+        _check_gemini_client_error(exc)
+        raise
 
     # Extract both regular text and thought text
     regular_text, thought_text = _extract_response_text(response, extract_thoughts=True)
@@ -796,7 +817,11 @@ async def gemini_embed(
         request_kwargs["config"] = config_obj
 
     # Use native async client for embedding
-    response = await client.aio.models.embed_content(**request_kwargs)
+    try:
+        response = await client.aio.models.embed_content(**request_kwargs)
+    except genai_errors.ClientError as exc:
+        _check_gemini_client_error(exc)
+        raise
 
     # Extract embeddings from response
     if not hasattr(response, "embeddings") or not response.embeddings:

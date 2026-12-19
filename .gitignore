@@ -63,3 +63,6 @@ temp/
 *.tmp
 *.bak
 *.swp
+
+# Legacy local checkout; the repository root is the deployment source.
+/Sentinel_RAG_LangGraph-main/

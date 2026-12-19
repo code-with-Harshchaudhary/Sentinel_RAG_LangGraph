@@ -9,9 +9,9 @@
     "build:vercel": "vite build --mode vercel",
     "lint": "eslint .",
     "preview": "vite preview",
-    "test": "bun test src/stores && bun test src/api src/features src/lib src/utils",
+    "test": "bun test src/stores && bun test src/api/lightrag.test.ts && bun test src/api/lightrag-stream.test.ts && bun test src/features src/lib src/utils",
     "test:watch": "bun test --watch",
-    "test:coverage": "bun test --coverage src/stores && bun test --coverage src/api src/features src/lib src/utils",
+    "test:coverage": "bun test --coverage src/stores && bun test --coverage src/api/lightrag.test.ts && bun test --coverage src/api/lightrag-stream.test.ts && bun test --coverage src/features src/lib src/utils",
     "dev:bun": "bunx --bun vite",
     "build:bun": "bunx --bun vite build",
     "preview:bun": "bunx --bun vite preview"

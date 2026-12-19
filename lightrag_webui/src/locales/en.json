@@ -22,17 +22,26 @@
   },
   "login": {
     "description": "Please enter your account and password to log in to the system",
+    "apiKeyDescription": "Enter the API key configured on the server",
     "username": "Username",
     "usernamePlaceholder": "Please input a username",
     "password": "Password",
     "passwordPlaceholder": "Please input a password",
+    "apiKey": "API key",
+    "apiKeyPlaceholder": "Enter the API key configured on the server",
     "loginButton": "Login",
     "loggingIn": "Logging in...",
     "successMessage": "Login succeeded",
     "errorEmptyFields": "Please enter your username and password",
+    "errorEmptyApiKey": "Please enter your API key",
+    "errorInvalidApiKey": "Login failed, please check your API key",
     "errorInvalidCredentials": "Login failed, please check username and password",
     "authDisabled": "Authentication is disabled. Using login free mode.",
-    "guestMode": "Login Free"
+    "guestMode": "Login Free",
+    "connecting": "Connecting to the backend. A sleeping server may take a minute to start.",
+    "connectionError": "Cannot verify server authentication. Check the backend URL, deployment status, and network connection, then retry.",
+    "retry": "Retry connection",
+    "rateLimited": "Too many login attempts. Please wait and try again."
   },
   "common": {
     "cancel": "Cancel",

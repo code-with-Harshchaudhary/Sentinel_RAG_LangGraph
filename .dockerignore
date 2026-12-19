@@ -27,3 +27,6 @@ dist
 .idea
 .vscode
 .DS_Store
+
+# Exclude the legacy nested checkout from the Docker build context.
+Sentinel_RAG_LangGraph-main/

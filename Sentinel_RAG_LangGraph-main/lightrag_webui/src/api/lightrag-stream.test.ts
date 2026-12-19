@@ -30,7 +30,7 @@ Object.defineProperty(globalThis, 'sessionStorage', {
 // Mock zustand stores — both return a vanilla store-like object with getState()
 let storeApiKey: string | null = null
 let storeIsGuestMode = false
-const fakeSettingsStore = { getState: () => ({ apiKey: storeApiKey }) }
+const fakeSettingsStore = { getState: () => ({ apiKey: storeApiKey, setApiKey: (key: string | null) => { storeApiKey = key } }) }
 const fakeAuthStore = {
   getState: () => ({
     isGuestMode: storeIsGuestMode,
@@ -73,6 +73,8 @@ mock.module('axios', () => {
         data: {
           access_token: 'mock-guest-token',
           auth_configured: false,
+          api_key_configured: false,
+          authenticated: true,
           core_version: '1.0',
           api_version: '1.0',
         },

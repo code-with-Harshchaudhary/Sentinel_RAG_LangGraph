@@ -9,6 +9,8 @@ on:
       - "tests/**"
       - "deploy/**"
       - "Dockerfile"
+      - "render.yaml"
+      - ".dockerignore"
       - "pyproject.toml"
       - "uv.lock"
       - ".github/workflows/ci.yml"
@@ -20,6 +22,8 @@ on:
       - "tests/**"
       - "deploy/**"
       - "Dockerfile"
+      - "render.yaml"
+      - ".dockerignore"
       - "pyproject.toml"
       - "uv.lock"
       - ".github/workflows/ci.yml"
@@ -42,6 +46,9 @@ jobs:
       - run: bun run lint
       - run: bun run test
       - run: bun run build
+      - run: bun run build:vercel
+        env:
+          VITE_BACKEND_URL: https://example.invalid
 
   backend:
     runs-on: ubuntu-latest

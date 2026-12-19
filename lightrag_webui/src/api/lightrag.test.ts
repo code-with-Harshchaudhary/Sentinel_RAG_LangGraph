@@ -1,4 +1,5 @@
 import { afterEach, beforeAll, describe, expect, test } from 'bun:test'
+import axios from 'axios'
 
 type DocumentsRequest = {
   status_filter?: 'pending' | 'processing' | 'preprocessed' | 'processed' | 'failed' | null
@@ -28,6 +29,7 @@ const storageMock = () => {
 }
 
 let apiModule: LightragApiModule
+const originalAxiosAdapter = axios.defaults.adapter
 
 beforeAll(async () => {
   Object.defineProperty(globalThis, 'localStorage', {
@@ -43,7 +45,71 @@ beforeAll(async () => {
 })
 
 afterEach(() => {
+  axios.defaults.adapter = originalAxiosAdapter
   apiModule.__resetPaginatedDocumentRequestsForTests()
+})
+
+describe('getAuthStatus', () => {
+  test('does not guess password mode when the server returns HTML', async () => {
+    axios.defaults.adapter = async config => ({
+      data: '<html>wrong backend</html>', status: 200, statusText: 'OK', headers: {}, config
+    })
+    await expect(apiModule.getAuthStatus()).rejects.toThrow('Invalid authentication status')
+  })
+  test('preserves API-key-only mode in the server response', async () => {
+    axios.defaults.adapter = async config => ({
+      data: { auth_configured: false, api_key_configured: true, authenticated: false, access_token: 'guest' },
+      status: 200, statusText: 'OK', headers: {}, config
+    })
+    const status = await apiModule.getAuthStatus()
+    expect(status.api_key_configured).toBe(true)
+    expect(status.authenticated).toBe(false)
+  })
+})
+
+describe('loginWithApiKey', () => {
+  test('sends and accepts a valid API key before entering the app', async () => {
+    let submittedKey: string | undefined
+    axios.defaults.adapter = async config => {
+      submittedKey = config.headers.get('X-API-Key') as string | undefined
+      return {
+        data: {
+          auth_configured: false,
+          api_key_configured: true,
+          authenticated: true,
+          access_token: 'guest-session-token'
+        },
+        status: 200,
+        statusText: 'OK',
+        headers: {},
+        config
+      }
+    }
+
+    const result = await apiModule.loginWithApiKey('operator-secret')
+
+    expect(submittedKey).toBe('operator-secret')
+    expect(result.access_token).toBe('guest-session-token')
+  })
+
+  test('rejects a key the backend did not authenticate', async () => {
+    axios.defaults.adapter = async config => ({
+      data: {
+        auth_configured: false,
+        api_key_configured: true,
+        authenticated: false,
+        access_token: 'guest-session-token'
+      },
+      status: 200,
+      statusText: 'OK',
+      headers: {},
+      config
+    })
+
+    await expect(apiModule.loginWithApiKey('wrong-key')).rejects.toThrow(
+      'Invalid API key'
+    )
+  })
 })
 
 describe('getDocumentsPaginated', () => {

@@ -4,6 +4,10 @@ import httpx
 from typing import Any, Literal
 
 
+class ProviderConfigurationError(ValueError):
+    """An external model provider is missing valid server credentials."""
+
+
 class APIStatusError(Exception):
     """Raised when an API response has a status code of 4xx or 5xx."""
 

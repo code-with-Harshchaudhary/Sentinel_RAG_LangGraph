@@ -2495,8 +2495,14 @@ def create_app(args):
             return service_info_response(request)
 
     @app.get("/auth-status")
-    async def get_auth_status():
-        """Get authentication status and guest token if auth is not configured"""
+    async def get_auth_status(authenticated: bool = Depends(auth_status)):
+        """Describe the configured login method without exposing credentials.
+
+        ``auth_configured`` is retained for backwards compatibility and means
+        that username/password accounts are configured.  API-key-only
+        deployments must be distinguishable from a completely open server so
+        the WebUI can collect the key before it starts protected requests.
+        """
 
         if not auth_handler.accounts:
             # Authentication not configured, return guest token
@@ -2508,7 +2514,13 @@ def create_app(args):
                 "access_token": guest_token,
                 "token_type": "bearer",
                 "auth_mode": "disabled",
-                "message": "Authentication is disabled. Using guest access.",
+                "api_key_configured": bool(api_key),
+                "authenticated": authenticated,
+                "message": (
+                    "API key authentication is required."
+                    if api_key
+                    else "Authentication is disabled. Using guest access."
+                ),
                 "core_version": core_version,
                 "api_version": api_version_display,
                 "webui_title": webui_title,
@@ -2518,6 +2530,8 @@ def create_app(args):
         return {
             "auth_configured": True,
             "auth_mode": "enabled",
+            "api_key_configured": bool(api_key),
+            "authenticated": authenticated,
             "core_version": core_version,
             "api_version": api_version_display,
             "webui_title": webui_title,

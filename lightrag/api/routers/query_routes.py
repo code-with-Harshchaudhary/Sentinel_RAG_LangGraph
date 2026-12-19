@@ -6,8 +6,9 @@ import asyncio
 import json
 import time
 from typing import Any, Dict, List, Literal, Optional
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, HTTPException
 from lightrag.base import QueryParam
+from lightrag.exceptions import ProviderConfigurationError
 from lightrag.api.input_limits import count_conversation_input_chars
 from lightrag.api.utils_api import get_combined_auth_dependency, internal_server_error
 from lightrag.constants import (
@@ -24,6 +25,24 @@ from lightrag.constants import (
 )
 from lightrag.utils import logger
 from pydantic import BaseModel, Field, field_validator, model_validator
+
+
+def _query_error(exc: Exception) -> HTTPException:
+    """Preserve safe provider guidance even when pipeline code wraps errors."""
+    current: BaseException | None = exc
+    seen: set[int] = set()
+    while current is not None and id(current) not in seen:
+        if isinstance(current, ProviderConfigurationError):
+            return HTTPException(
+                status_code=503,
+                detail=(
+                    "Model provider credentials are invalid or missing. Ask the "
+                    "server administrator to update the Gemini API key."
+                ),
+            )
+        seen.add(id(current))
+        current = current.__cause__ or current.__context__
+    return internal_server_error(exc)
 
 
 class QueryRequest(BaseModel):
@@ -579,7 +598,7 @@ def create_query_routes(rag, api_key: Optional[str] = None, top_k: int = 60):
                 )
         except Exception as e:
             logger.error(f"Error processing query: {str(e)}", exc_info=True)
-            raise internal_server_error(e)
+            raise _query_error(e)
 
     def _build_stream_generator(
         *,
@@ -634,7 +653,7 @@ def create_query_routes(rag, api_key: Optional[str] = None, top_k: int = 60):
                                 yield f"{json.dumps({'response': chunk})}\n"
                     except Exception as e:
                         logger.error(f"Streaming error: {str(e)}")
-                        yield f"{json.dumps({'error': str(e)})}\n"
+                        yield f"{json.dumps({'error': _query_error(e).detail})}\n"
             else:
                 # Non-streaming: complete response in one message
                 response_content = llm_response.get("content", "")
@@ -955,7 +974,7 @@ def create_query_routes(rag, api_key: Optional[str] = None, top_k: int = 60):
                                 f"Error in progress-enabled streaming query: {str(e)}",
                                 exc_info=True,
                             )
-                            yield f"{json.dumps({'error': str(e)})}\n"
+                            yield f"{json.dumps({'error': _query_error(e).detail})}\n"
                             return
 
                         # Yield references + LLM response chunks + response_time.
@@ -1008,7 +1027,7 @@ def create_query_routes(rag, api_key: Optional[str] = None, top_k: int = 60):
                 )
         except Exception as e:
             logger.error(f"Error processing streaming query: {str(e)}", exc_info=True)
-            raise internal_server_error(e)
+            raise _query_error(e)
 
     @router.post(
         "/query/data",
@@ -1426,6 +1445,6 @@ def create_query_routes(rag, api_key: Optional[str] = None, top_k: int = 60):
                 )
         except Exception as e:
             logger.error(f"Error processing data query: {str(e)}", exc_info=True)
-            raise internal_server_error(e)
+            raise _query_error(e)
 
     return router

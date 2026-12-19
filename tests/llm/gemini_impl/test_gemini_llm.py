@@ -542,3 +542,22 @@ async def test_gemini_no_max_tokens_builds_no_config(monkeypatch, request):
     )
 
     assert "config" not in captured
+
+
+def test_placeholder_key_fails_without_contacting_provider(monkeypatch):
+    from lightrag.exceptions import ProviderConfigurationError
+    from lightrag.llm.gemini import _ensure_api_key
+
+    monkeypatch.delenv("GOOGLE_GENAI_USE_VERTEXAI", raising=False)
+    with pytest.raises(ProviderConfigurationError, match="placeholder"):
+        _ensure_api_key("REPLACE_WITH_GEMINI_API_KEY")
+
+
+def test_rejected_gemini_key_has_actionable_error():
+    from google.genai.errors import ClientError
+    from lightrag.exceptions import ProviderConfigurationError
+    from lightrag.llm.gemini import _check_gemini_client_error
+
+    error = ClientError(400, {"error": {"message": "API key not valid", "status": "INVALID_ARGUMENT"}})
+    with pytest.raises(ProviderConfigurationError, match="rejected the backend API key"):
+        _check_gemini_client_error(error)
