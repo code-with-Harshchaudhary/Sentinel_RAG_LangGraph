@@ -616,6 +616,8 @@ class PostgreSQLDB:
             else wait_fixed(0)
         )
 
+        vector_schema: str | None = None
+
         async def _init_connection(connection: asyncpg.Connection) -> None:
             """Initialize each new connection with pgvector codec and VCHORDRQ session params.
 
@@ -629,7 +631,13 @@ class PostgreSQLDB:
                     pm.install("pgvector")
                 from pgvector.asyncpg import register_vector  # type: ignore
 
-                await register_vector(connection)
+                # pgvector-python defaults to public, but hosted Postgres
+                # services (including Supabase) may install it elsewhere.
+                if vector_schema is None:
+                    raise RuntimeError(
+                        "PostgreSQL vector extension schema was not resolved"
+                    )
+                await register_vector(connection, schema=vector_schema)
             if self.enable_vector and self.vector_index_type == "VCHORDRQ":
                 await self.configure_vchordrq(connection)
 
@@ -692,6 +700,7 @@ class PostgreSQLDB:
                     raise
 
         async def _create_pool_once() -> None:
+            nonlocal vector_schema
             # STEP 1: Bootstrap - ensure vector extension exists BEFORE pool creation.
             # On a fresh database, register_vector() in _init_connection will fail
             # if the vector extension doesn't exist yet, because the 'vector' type
@@ -709,6 +718,18 @@ class PostgreSQLDB:
                 )
                 try:
                     await self.configure_vector_extension(bootstrap_conn)
+                    vector_schema = await bootstrap_conn.fetchval(
+                        "SELECT n.nspname FROM pg_extension e "
+                        "JOIN pg_namespace n ON n.oid = e.extnamespace "
+                        "WHERE e.extname = 'vector'"
+                    )
+                    if not vector_schema:
+                        raise RuntimeError(
+                            "PostgreSQL vector extension is not installed"
+                        )
+                    logger.info(
+                        "PostgreSQL, VECTOR extension schema: %s", vector_schema
+                    )
                 finally:
                     await bootstrap_conn.close()
 
