@@ -8,9 +8,6 @@
 
 > **Try the live application:** upload documents, ask questions, explore knowledge graphs, and manage document-processing workflows from one interface.
 
-> [!IMPORTANT]
-> Replace `https://your-rag-website-url.com` above with your deployed RAG website URL before publishing this README.
-
 ---
 
 ## Overview
@@ -48,7 +45,7 @@ For a detailed explanation of the request and storage flow, see [docs/ARCHITECTU
 
 - Python 3.12
 - [uv](https://docs.astral.sh/uv/)
-- Node.js LTS
+- Node.js LTS (Bun is the frontend package manager)
 - A Gemini API key
 
 ### Quick Start on Windows
@@ -59,34 +56,34 @@ From the repository root, run:
 .\start-sentinel.cmd
 ```
 
-The launcher verifies the required tools, prepares the React interface, creates the runtime folders, and starts the API and bundled WebUI.
+The launcher starts the independent Vite frontend and FastAPI backend in separate terminals.
 
-Open **[http://127.0.0.1:9621/webui/](http://127.0.0.1:9621/webui/)** in your browser. Press `Ctrl+C` in the terminal to stop the application.
+Open **[http://localhost:5173](http://localhost:5173)** in your browser. Press `Ctrl+C` in the terminal to stop the application.
 
 ### Manual Development Mode
 
 In PowerShell, from the repository root:
 
 ```powershell
-Copy-Item .env.example .env
+Set-Location backend
+if (-not (Test-Path .env)) { Copy-Item .env.example .env }
 notepad .env
 uv sync --extra api --extra postgres --extra pytest
-Set-Location lightrag_webui
-npx --yes bun@1 install --frozen-lockfile
-npx --yes bun@1 run dev
+uv run sentinel-rag-server --host 127.0.0.1 --port 9621
 ```
 
-Add your Gemini API key to `.env`:
+Add your Gemini API key to `backend/.env`:
 
 ```env
 GEMINI_API_KEY=your_gemini_api_key
 ```
 
-Keep the frontend terminal open. In a second terminal, run:
+Keep the backend terminal open. In a second terminal from the repository root, run:
 
 ```powershell
-Set-Location C:\Project_main\Sentinel-RAG-Ops
-uv run sentinel-rag-server --host 127.0.0.1 --port 9621
+Set-Location frontend
+npx --yes bun@1 install --frozen-lockfile
+npx --yes bun@1 run dev
 ```
 
 Open **[http://localhost:5173](http://localhost:5173)**.
@@ -95,14 +92,14 @@ Local development enters guest mode automatically when `AUTH_ACCOUNTS` is not co
 
 ## Run with Docker
 
-After creating your `.env` file, run:
+After creating your `backend/.env` file, run:
 
 ```powershell
 docker compose up --build -d
 docker compose logs -f sentinel-rag-ops
 ```
 
-Open **[http://localhost:9621/webui/](http://localhost:9621/webui/)**. To stop the application, run:
+The container exposes the API at **[http://localhost:9621/health](http://localhost:9621/health)**. Run the frontend separately as above. To stop the backend, run:
 
 ```powershell
 docker compose down
@@ -123,20 +120,20 @@ Follow [docs/VERCEL_SUPABASE_DEPLOYMENT.md](docs/VERCEL_SUPABASE_DEPLOYMENT.md) 
 The repository includes the required deployment templates:
 
 - `render.yaml`
-- `lightrag_webui/vercel.json`
-- `.env.supabase.example`
-- `deploy/supabase/bootstrap.sql`
+- `frontend/vercel.json`
+- `backend/.env.supabase.example`
+- `frontend/database/migrations/001_bootstrap.sql`
 
 > [!NOTE]
 > Free Render services sleep when idle and have limited memory. Cold starts and large-document processing may be slow. The free setup is suitable for a portfolio or small demonstration; production traffic should use a paid service.
 
 ## Configuration and Security
 
-- `.env.example` is the safe local configuration template.
-- `.env.supabase.example` documents cloud-only values.
-- `.env` is ignored by Git and must never be committed.
+- `backend/.env.example` is the safe local configuration template.
+- `backend/.env.supabase.example` documents cloud-only values.
+- `backend/.env` is ignored by Git and must never be committed.
 - Keep `SUPABASE_SERVICE_ROLE_KEY`, database credentials, and `GEMINI_API_KEY` on the backend only.
-- Only `VITE_BACKEND_URL` belongs in Vercel.
+- Set `VITE_BACKEND_URL` in Vercel; optional Supabase browser values must be publishable/anon credentials only.
 - Every `VITE_*` value is visible to users in the browser.
 
 The internal `lightrag` Python namespace and `LIGHTRAG_*` environment variables are retained for compatibility with the underlying engine. Required upstream copyright and dependency notices are available in [LICENSE](LICENSE) and [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
@@ -146,6 +143,7 @@ The internal `lightrag` Python namespace and `LIGHTRAG_*` environment variables 
 Run the backend checks from the repository root:
 
 ```powershell
+Set-Location backend
 uv run ruff check lightrag tests
 uv run pytest tests/api tests/llm/gemini_impl tests/kg/postgres_impl tests/workspace -m offline --tb=short `
   --ignore=tests/api/config/test_api_config_lollms_host.py `
@@ -154,25 +152,25 @@ uv run pytest tests/api tests/llm/gemini_impl tests/kg/postgres_impl tests/works
   --ignore=tests/api/config/test_ollama_think_startup_validation.py
 ```
 
-Run the frontend checks:
+Run the frontend checks from the repository root:
 
 ```powershell
-Set-Location lightrag_webui
+Set-Location frontend
 bun run lint
 bun run test
-bun run build:vercel
+bun run build
 ```
 
 ## Repository Structure
 
 | Path | Purpose |
 | --- | --- |
-| `lightrag/` | FastAPI service, RAG engine, parsers, providers, and storage adapters |
-| `lightrag_webui/` | React/Vite operations console |
-| `tests/` | Backend and frontend regression coverage |
-| `deploy/supabase/` | Supabase database and bucket bootstrap SQL |
+| `backend/lightrag/` | FastAPI service, RAG engine, parsers, providers, and storage adapters |
+| `frontend/` | React/Vite operations console |
+| `backend/tests/` | Backend regression coverage (frontend tests are colocated in frontend/src) |
+| `frontend/database/` | Supabase database and bucket bootstrap SQL |
 | `docs/` | Architecture and deployment guides |
-| `Dockerfile`, `render.yaml` | Production backend image and Render blueprint |
+| `Dockerfile`, `render.yaml` | Backend-only image and Render blueprint |
 
 ## Maintainer
 

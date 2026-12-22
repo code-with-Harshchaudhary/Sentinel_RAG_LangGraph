@@ -3,8 +3,10 @@
 .env.*
 !.env.example
 !.env.supabase.example
-!lightrag_webui/.env.vercel.example
-!lightrag_webui/.env.development
+!backend/.env.example
+!backend/.env.supabase.example
+!frontend/.env.vercel.example
+!frontend/.env.development
 *.pem
 *.key
 
@@ -29,16 +31,14 @@ htmlcov/
 .cache/
 
 # Frontend
-lightrag_webui/node_modules/
-lightrag/api/webui/
+frontend/node_modules/
+backend/lightrag/api/webui/
 
 # Runtime state and generated content
-data/inputs/*
-data/rag_storage/*
-data/prompts/*
-!data/inputs/.gitkeep
-!data/rag_storage/.gitkeep
-!data/prompts/.gitkeep
+backend/data/*
+!backend/data/inputs/.gitkeep
+!backend/data/rag_storage/.gitkeep
+!backend/data/prompts/.gitkeep
 inputs/
 rag_storage/
 output/
@@ -63,6 +63,3 @@ temp/
 *.tmp
 *.bak
 *.swp
-
-# Legacy local checkout; the repository root is the deployment source.
-/Sentinel_RAG_LangGraph-main/

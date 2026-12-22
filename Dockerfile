@@ -1,21 +1,5 @@
 # syntax=docker/dockerfile:1
 
-# Frontend build stage
-# Build frontend assets on the native build platform to avoid
-# cross-architecture emulation issues during multi-platform builds.
-FROM --platform=$BUILDPLATFORM oven/bun:1 AS frontend-builder
-
-WORKDIR /app
-
-# Copy frontend source code
-COPY lightrag_webui/ ./lightrag_webui/
-
-# Build frontend assets for inclusion in the API package
-RUN --mount=type=cache,target=/root/.bun/install/cache \
-    cd lightrag_webui \
-    && bun install --frozen-lockfile \
-    && bun run build
-
 # Python build stage - using uv for faster package installation
 FROM ghcr.io/astral-sh/uv:python3.12-bookworm-slim AS builder
 
@@ -40,19 +24,17 @@ ENV PATH="/root/.cargo/bin:/root/.local/bin:${PATH}"
 RUN mkdir -p /root/.local/share/uv
 
 # Copy project metadata and sources
-COPY pyproject.toml .
-COPY setup.py .
-COPY uv.lock .
+COPY backend/pyproject.toml .
+COPY backend/setup.py .
+COPY backend/uv.lock .
+COPY backend/README.md backend/MANIFEST.in ./
 
 # Install base, API, and PostgreSQL extras without the project to improve caching
 RUN --mount=type=cache,target=/root/.local/share/uv \
     uv sync --frozen --no-dev --extra api --extra postgres --no-install-project --no-editable
 
 # Copy project sources after dependency layer
-COPY lightrag/ ./lightrag/
-
-# Include pre-built frontend assets from the previous stage
-COPY --from=frontend-builder /app/lightrag/api/webui ./lightrag/api/webui
+COPY backend/lightrag/ ./lightrag/
 
 # Sync project in non-editable mode and ensure pip is available for runtime installs
 RUN --mount=type=cache,target=/root/.local/share/uv \
@@ -81,9 +63,10 @@ ENV UV_SYSTEM_PYTHON=1
 COPY --from=builder /root/.local /root/.local
 COPY --from=builder /app/.venv /app/.venv
 COPY --from=builder /app/lightrag ./lightrag
-COPY pyproject.toml .
-COPY setup.py .
-COPY uv.lock .
+COPY backend/pyproject.toml .
+COPY backend/setup.py .
+COPY backend/uv.lock .
+COPY backend/README.md backend/MANIFEST.in ./
 
 # Ensure the installed scripts are on PATH
 ENV PATH=/app/.venv/bin:/root/.local/bin:$PATH
@@ -127,7 +110,7 @@ ENV HOME=/home/sentinel \
     UV_CACHE_DIR=/home/sentinel/.cache/uv
 
 # Entrypoint starts as root, fixes mount ownership, then drops to sentinel.
-COPY docker-entrypoint.sh /usr/local/bin/docker-entrypoint.sh
+COPY backend/docker-entrypoint.sh /usr/local/bin/docker-entrypoint.sh
 RUN chmod +x /usr/local/bin/docker-entrypoint.sh
 
 # Expose API port

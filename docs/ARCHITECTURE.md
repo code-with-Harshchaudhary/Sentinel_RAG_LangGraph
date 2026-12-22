@@ -6,26 +6,26 @@
 Browser / API client
         |
         v
-FastAPI service (`lightrag/api`)
+FastAPI service (`backend/lightrag/api`)
         |
-        +--> ingestion pipeline (`lightrag/pipeline.py`)
-        |      +--> parser routing (`lightrag/parser`)
-        |      +--> chunkers (`lightrag/chunker`)
-        |      +--> entity/relation extraction (`lightrag/operate.py`)
+        +--> ingestion pipeline (`backend/lightrag/pipeline.py`)
+        |      +--> parser routing (`backend/lightrag/parser`)
+        |      +--> chunkers (`backend/lightrag/chunker`)
+        |      +--> entity/relation extraction (`backend/lightrag/operate.py`)
         |
-        +--> query pipeline (`lightrag/operate.py`)
+        +--> query pipeline (`backend/lightrag/operate.py`)
         |      +--> vector retrieval
         |      +--> graph traversal
         |      +--> context assembly and generation
         |
-        +--> storage adapters (`lightrag/kg`)
+        +--> storage adapters (`backend/lightrag/kg`)
                +--> key/value documents and cache
                +--> document status
                +--> vector indexes
                +--> graph database
 ```
 
-The React application in `lightrag_webui` calls the FastAPI routes. Its production build is written to `lightrag/api/webui` and served by the same process.
+The React application in `frontend` calls the FastAPI routes. Its independent production build is written to `frontend/dist` and hosted by Vercel. FastAPI runs separately on Render.
 
 ## Ingestion lifecycle
 
@@ -67,7 +67,7 @@ The Render profile selects Supabase PostgreSQL for all four adapter categories. 
 
 Generation is role-aware. Extraction, keyword discovery, query generation, and optional vision processing can share the default LLM or use role-specific models. Embedding and reranking are separate providers with their own concurrency limits.
 
-Provider modules live in `lightrag/llm`; option validation lives in `lightrag/llm/binding_options`. Provider packages that are intentionally optional may be installed lazily, so an import-only dependency scan is not sufficient grounds for deletion.
+Provider modules live in `backend/lightrag/llm`; option validation lives in `backend/lightrag/llm/binding_options`. Provider packages that are intentionally optional may be installed lazily, so an import-only dependency scan is not sufficient grounds for deletion.
 
 ## API and security
 
@@ -77,28 +77,28 @@ Public deployments must configure either `LIGHTRAG_API_KEY` or `AUTH_ACCOUNTS` w
 
 ## Extension points
 
-- Add LLM/embedding providers under `lightrag/llm` and register their binding options.
-- Add storage implementations under `lightrag/kg` and register required environment variables.
-- Add parser engines through `lightrag/parser/plugins.py`.
-- Add chunking strategies under `lightrag/chunker`.
+- Add LLM/embedding providers under `backend/lightrag/llm` and register their binding options.
+- Add storage implementations under `backend/lightrag/kg` and register required environment variables.
+- Add parser engines through `backend/lightrag/parser/plugins.py`.
+- Add chunking strategies under `backend/lightrag/chunker`.
 - Customize entity types and prompts under `PROMPT_DIR`.
 
 ## Repository layout
 
 | Path | Responsibility |
 | --- | --- |
-| `lightrag/` | Core engine, API, providers, parsers, storage, tools |
-| `lightrag_webui/` | React/Vite operations console |
-| `tests/` | Backend and frontend regression coverage |
+| `backend/lightrag/` | Core engine, API, providers, parsers, storage, tools |
+| `frontend/` | React/Vite operations console |
+| `backend/tests/` | Backend regression coverage; frontend tests live in frontend/src |
 | `docs/` | Detailed design and deployment references |
-| `deploy/supabase/` | PostgreSQL extension, bucket, and access-hardening bootstrap |
-| `data/` | Ignored runtime inputs, indexes, and prompt overrides created at runtime |
-| `Dockerfile` | Multi-stage frontend/backend production image |
-| `docker-compose.yml` | Single-service durable local deployment |
+| `frontend/database/` | PostgreSQL extension, bucket, and access-hardening bootstrap |
+| `backend/data/` | Ignored runtime inputs, indexes, and prompt overrides created at runtime |
+| `Dockerfile` | Backend-only production image |
+| `docker-compose.yml` | Backend service and mounted local data |
 | `render.yaml` | Render backend blueprint |
 
 ## Operational lifecycle
 
-For a release: install from the lockfiles, build the WebUI, run lint and tests, build the container, perform an authenticated health check, upload a small document, wait for `processed`, run a retrieval query, and verify persistence after restart. Back up the external databases or `data/rag_storage` before migrations.
+For a release: install from the lockfiles, build the WebUI, run lint and tests, build the container, perform an authenticated health check, upload a small document, wait for `processed`, run a retrieval query, and verify persistence after restart. Back up the external databases or `backend/data/rag_storage` before migrations.
 
 The internal `lightrag` namespace and `LIGHTRAG_` environment variables are compatibility identifiers. They are not the public product identity and should only be renamed as a separately planned breaking migration.

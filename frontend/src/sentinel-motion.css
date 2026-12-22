@@ -1,0 +1,151 @@
+/* Navigation and sectional motion. Only presentation changes; tab content
+   stays mounted so query state, documents and the WebGL graph are preserved. */
+.sentinel-shell { --section-ease:cubic-bezier(.22,.78,.23,1); --rail-duration:520ms; }
+.sentinel-shell .sentinel-sidebar { justify-content:flex-start; gap:clamp(10px,1.5vw,24px); }
+.sentinel-shell .sentinel-brand { padding-right:clamp(9px,1.5vw,23px); border-right:1px solid var(--glass-rim); }
+.sentinel-shell .sentinel-sidebar-nav { justify-content:flex-start; flex:none; }
+.sentinel-shell .sentinel-sidebar-footer { margin-left:auto; }
+.sentinel-shell .sentinel-elastic-tabs { gap:clamp(6px,.9vw,14px); height:auto; padding:0!important; }
+.sentinel-shell .sentinel-elastic-tabs::before {
+  border-radius:12px;
+  background:linear-gradient(135deg,#ffc1a0,#ee9278);
+  box-shadow:inset 0 1px 1px #ffe1cb90,0 4px 14px -6px #e18a6277;
+  transition:left 380ms var(--section-ease),width 380ms var(--section-ease),height 380ms var(--section-ease),top 380ms var(--section-ease);
+}
+.sentinel-shell .sentinel-elastic-tabs .sentinel-nav-link {
+  border-radius:12px!important;
+  min-height:35px;
+  height:37px;
+  padding-inline:clamp(12px,1.25vw,22px)!important;
+  font-weight:550;
+  font-size:13px;
+  letter-spacing:0;
+  background:linear-gradient(145deg,rgba(236,209,192,.115),rgba(77,65,59,.10))!important;
+  border:1px solid var(--glass-rim)!important;
+  box-shadow:inset 0 1px 0 rgba(255,236,220,.08)!important;
+  transition:background 180ms,border-color 180ms,color 180ms,box-shadow 180ms;
+}
+.sentinel-shell .sentinel-elastic-tabs .sentinel-nav-link[data-state=active] {
+  color:#2c1b13!important;
+  background:transparent!important;
+  border-color:rgba(255,215,193,.72)!important;
+  font-weight:650;
+}
+.sentinel-shell .sentinel-elastic-tabs:not([data-pill-ready=true]) .sentinel-nav-link[data-state=active] { background:#f5ad91!important; }
+.sentinel-shell .sentinel-elastic-tabs .sentinel-nav-link[data-state=inactive]:hover {
+  background:linear-gradient(145deg,rgba(255,216,192,.22),rgba(118,83,65,.14))!important;
+  border-color:rgba(245,173,145,.62)!important;
+}
+@media(min-width:761px) {
+  .sentinel-shell .sentinel-elastic-tabs .sentinel-nav-link svg { display:none; }
+}
+.sentinel-shell .sentinel-sidebar .sentinel-connection button {
+  border:1px solid var(--glass-rim); border-radius:999px; padding:5px 11px;
+  background:linear-gradient(145deg,rgba(255,226,209,.12),rgba(62,50,43,.14));
+}
+.sentinel-shell .sentinel-sidebar :is(.sentinel-api-link,.sentinel-sidebar-actions button,.sentinel-account-avatar) {
+  background:linear-gradient(145deg,rgba(235,208,192,.15),rgba(81,65,58,.12));
+  border:1px solid var(--glass-rim);
+  box-shadow:inset 0 1px 0 rgba(255,235,216,.10);
+}
+@media(min-width:1100px) {
+  /* Use interpolable top + height, not auto/bottom + translate, for a
+     continuous collapse/expand transition of the same persistent dock. */
+  .sentinel-shell .sentinel-quick-dock {
+    --rail-top:clamp(82px,11vh,104px);
+    --rail-bottom:clamp(15px,4vh,38px);
+    --rail-compact:155px;
+    top:calc(50% - var(--rail-compact) / 2);
+    bottom:auto;
+    height:var(--rail-compact);
+    width:57px;
+    translate:none;
+    border-radius:20px;
+    padding:7px;
+    gap:9px;
+    align-items:center;
+    justify-content:flex-start;
+    overflow:hidden;
+    transition:top var(--rail-duration) var(--section-ease),height var(--rail-duration) var(--section-ease),border-radius var(--rail-duration) var(--section-ease),gap var(--rail-duration) var(--section-ease),opacity 220ms ease,visibility 220ms;
+  }
+  .sentinel-shell .sentinel-quick-dock[data-workspace=documents] {
+    top:var(--rail-top);
+    height:calc(100% - var(--rail-top) - var(--rail-bottom));
+    border-radius:18px;
+    gap:12px;
+  }
+  .sentinel-shell .sentinel-quick-dock[data-workspace=retrieval] {
+    top:calc(50% - var(--rail-compact) / 2);
+    height:var(--rail-compact);
+    border-radius:25px;
+  }
+  .sentinel-shell .sentinel-quick-dock[data-workspace=knowledge-graph] {
+    opacity:0; visibility:hidden; pointer-events:none;
+  }
+  .sentinel-shell .sentinel-quick-dock button {
+    flex:0 0 39px; width:39px; height:39px;
+    border-radius:12px;
+    border:1px solid rgba(242,211,191,.17);
+    background:linear-gradient(150deg,rgba(255,220,195,.10),rgba(72,59,52,.09));
+    transition:background 200ms,border-color 200ms,color 200ms,transform 260ms var(--section-ease);
+  }
+  .sentinel-shell .sentinel-quick-dock button[aria-current=page] {
+    background:linear-gradient(145deg,#ffc1a0,#ed9679);
+    border-color:#ffc1a0;
+    color:#2c1b13;
+    box-shadow:inset 0 1px 1px #ffe0c7a0,0 2px 9px #c98b6550;
+  }
+  .sentinel-shell .sentinel-quick-dock button:hover { transform:translateY(-1px); translate:none; border-color:#f5ad91; }
+  .sentinel-shell .sentinel-quick-dock button:active { transform:scale(.94); }
+}
+@keyframes sentinel-panel-arrive {
+  from { opacity:.35; transform:translateY(10px) scale(.985); }
+  to { opacity:1; transform:translateY(0) scale(1); }
+}
+@keyframes sentinel-heading-arrive {
+  from { opacity:.45; transform:translateY(7px); }
+  to { opacity:1; transform:translateY(0); }
+}
+@media(prefers-reduced-motion:no-preference) {
+  .sentinel-shell [data-state=active] :is(.sentinel-doc-header,.sentinel-library-heading,.sentinel-retrieval-topbar) {
+    animation:sentinel-heading-arrive 340ms var(--section-ease) backwards;
+  }
+  .sentinel-shell [data-state=active] :is(.sentinel-stat-card,.sentinel-library-table,.sentinel-intake-card,.sentinel-build-card,.sentinel-document-rack,.sentinel-preview-card,.sentinel-retrieval-main,.sentinel-retrieval-rail,.sentinel-graph-chrome) {
+    animation:sentinel-panel-arrive 400ms var(--section-ease) backwards;
+  }
+  .sentinel-shell [data-state=active] .sentinel-stat-card:nth-child(2) { animation-delay:25ms; }
+  .sentinel-shell [data-state=active] .sentinel-stat-card:nth-child(3) { animation-delay:50ms; }
+  .sentinel-shell [data-state=active] .sentinel-stat-card:nth-child(4) { animation-delay:75ms; }
+  .sentinel-shell [data-state=active] :is(.sentinel-library-table,.sentinel-build-card,.sentinel-retrieval-rail) { animation-delay:45ms; }
+  .sentinel-shell [data-state=active] .sentinel-document-rack { animation-delay:70ms; }
+  .sentinel-shell [data-state=active] .sentinel-preview-card { animation-delay:100ms; }
+}
+@media(max-width:760px) {
+  .sentinel-shell .sentinel-brand { border-right:0; padding-right:0; }
+  .sentinel-shell .sentinel-elastic-tabs .sentinel-nav-link { padding-inline:7px!important; font-size:12px; }
+  .sentinel-shell .sentinel-sidebar-nav { flex:1 1 100%; justify-content:center; order:3; }
+  .sentinel-shell .sentinel-sidebar { flex-wrap:wrap; }
+  .sentinel-shell .sentinel-sidebar .sentinel-connection button { padding-inline:6px; }
+}
+@media(prefers-reduced-motion:reduce) {
+  .sentinel-shell .sentinel-quick-dock,.sentinel-shell .sentinel-quick-dock button,.sentinel-shell .sentinel-elastic-tabs::before { transition:none!important; }
+  .sentinel-shell [data-state=active] :is(.sentinel-doc-header,.sentinel-library-heading,.sentinel-stat-card,.sentinel-library-table,.sentinel-intake-card,.sentinel-build-card,.sentinel-document-rack,.sentinel-preview-card,.sentinel-retrieval-main,.sentinel-retrieval-rail,.sentinel-graph-chrome) { animation:none!important; }
+}
+/* Explicit in-app preference: "Smooth" enables these requested transitions
+   even when the operating system reduces unrelated motion. System and Off
+   remain available without altering Windows or browser-level settings. */
+.sentinel-shell[data-motion=on] [data-state=active] :is(.sentinel-doc-header,.sentinel-library-heading,.sentinel-retrieval-topbar) { animation:sentinel-heading-arrive 340ms var(--section-ease) backwards!important; }
+.sentinel-shell[data-motion=on] [data-state=active] :is(.sentinel-stat-card,.sentinel-library-table,.sentinel-intake-card,.sentinel-build-card,.sentinel-document-rack,.sentinel-preview-card,.sentinel-retrieval-main,.sentinel-retrieval-rail,.sentinel-graph-chrome) { animation:sentinel-panel-arrive 400ms var(--section-ease) backwards!important; }
+.sentinel-shell[data-motion=on] [data-state=active] .sentinel-stat-card:nth-child(2) { animation-delay:25ms!important; }
+.sentinel-shell[data-motion=on] [data-state=active] .sentinel-stat-card:nth-child(3) { animation-delay:50ms!important; }
+.sentinel-shell[data-motion=on] [data-state=active] .sentinel-stat-card:nth-child(4) { animation-delay:75ms!important; }
+.sentinel-shell[data-motion=on] [data-state=active] :is(.sentinel-library-table,.sentinel-build-card,.sentinel-retrieval-rail) { animation-delay:45ms!important; }
+.sentinel-shell[data-motion=on] [data-state=active] .sentinel-document-rack { animation-delay:70ms!important; }
+.sentinel-shell[data-motion=on] [data-state=active] .sentinel-preview-card { animation-delay:100ms!important; }
+.sentinel-shell[data-motion=on] .sentinel-elastic-tabs::before { transition:left 380ms var(--section-ease),width 380ms var(--section-ease),height 380ms var(--section-ease),top 380ms var(--section-ease)!important; }
+@media(min-width:1100px) {
+  .sentinel-shell[data-motion=on] .sentinel-quick-dock { transition:top var(--rail-duration) var(--section-ease),height var(--rail-duration) var(--section-ease),border-radius var(--rail-duration) var(--section-ease),gap var(--rail-duration) var(--section-ease),opacity 220ms ease,visibility 220ms!important; }
+  .sentinel-shell[data-motion=on] .sentinel-quick-dock button { transition:background 200ms,border-color 200ms,color 200ms,transform 260ms var(--section-ease)!important; }
+}
+.sentinel-shell[data-motion=off] .sentinel-quick-dock,.sentinel-shell[data-motion=off] .sentinel-quick-dock button,.sentinel-shell[data-motion=off] .sentinel-elastic-tabs::before { transition:none!important; }
+.sentinel-shell[data-motion=off] [data-state=active] :is(.sentinel-doc-header,.sentinel-library-heading,.sentinel-stat-card,.sentinel-library-table,.sentinel-intake-card,.sentinel-build-card,.sentinel-document-rack,.sentinel-preview-card,.sentinel-retrieval-main,.sentinel-retrieval-rail,.sentinel-retrieval-topbar,.sentinel-graph-chrome,.sentinel-status-ring) { animation:none!important; }

@@ -4,28 +4,20 @@ on:
   push:
     branches: [main]
     paths:
-      - "lightrag/**"
-      - "lightrag_webui/**"
-      - "tests/**"
-      - "deploy/**"
+      - "backend/**"
+      - "frontend/**"
       - "Dockerfile"
       - "render.yaml"
       - ".dockerignore"
-      - "pyproject.toml"
-      - "uv.lock"
       - ".github/workflows/ci.yml"
       - "README.md"
   pull_request:
     paths:
-      - "lightrag/**"
-      - "lightrag_webui/**"
-      - "tests/**"
-      - "deploy/**"
+      - "backend/**"
+      - "frontend/**"
       - "Dockerfile"
       - "render.yaml"
       - ".dockerignore"
-      - "pyproject.toml"
-      - "uv.lock"
       - ".github/workflows/ci.yml"
       - "README.md"
   workflow_dispatch:
@@ -38,7 +30,7 @@ jobs:
     runs-on: ubuntu-latest
     defaults:
       run:
-        working-directory: lightrag_webui
+        working-directory: frontend
     steps:
       - uses: actions/checkout@v4
       - uses: oven-sh/setup-bun@v2
@@ -52,11 +44,15 @@ jobs:
 
   backend:
     runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: backend
     steps:
       - uses: actions/checkout@v4
       - uses: astral-sh/setup-uv@v6
         with:
           enable-cache: true
+          cache-dependency-glob: backend/uv.lock
       - run: uv sync --frozen --extra api --extra postgres --extra pytest
       - run: uv run ruff check lightrag tests
       - name: Run Gemini/PostgreSQL backend offline tests

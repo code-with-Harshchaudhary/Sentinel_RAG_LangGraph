@@ -13,12 +13,12 @@ Do not place the full backend in a Vercel Function. Document parsing and ingesti
 ## 1. Create Supabase resources
 
 1. Create a Supabase project.
-2. Open **SQL Editor** and run `deploy/supabase/bootstrap.sql`.
+2. Open **SQL Editor** and run `frontend/database/migrations/001_bootstrap.sql`.
 3. Confirm that the `vector` extension and private `sentinel-documents` bucket exist.
 4. Open **Connect**, select the shared pooler in **Session mode**, and copy the host, port, user, and password. Use port `5432`; the transaction pooler on `6543` is unsuitable for this adapter.
 5. Copy the project URL and service-role key from **Project Settings > API**. The service-role key is backend-only.
 
-The application creates its RAG tables during the first successful backend startup. Run the hardening section in `bootstrap.sql` again afterward so any generated `lightrag_%` tables are protected from the Supabase Data API roles.
+The application creates its RAG tables during the first successful backend startup. Run the hardening section in `001_bootstrap.sql` again afterward so any generated `lightrag_%` tables are protected from the Supabase Data API roles.
 
 ## 2. Deploy the backend to Render
 
@@ -48,7 +48,7 @@ Import the same GitHub repository into Vercel and set:
 | Vercel setting | Value |
 | --- | --- |
 | Framework Preset | Vite |
-| Root Directory | `lightrag_webui` |
+| Root Directory | `frontend` |
 | Install Command | `bun install --frozen-lockfile` |
 | Build Command | `bun run build:vercel` |
 | Output Directory | `dist` |
@@ -81,7 +81,7 @@ Redeploy the Render service. Use a stable production/custom domain because Verce
 - On backend restart, missing pending sources are restored to the temporary input directory so a Scan action can recover work interrupted before ingestion.
 - Document deletion and Clear Documents also remove the matching Supabase objects.
 
-The local Render filesystem remains temporary working space. No Supabase credential is sent to the browser.
+The local Render filesystem remains temporary working space. No privileged Supabase credential is sent to the browser.
 
 ## 6. Verify the deployment
 
@@ -99,24 +99,8 @@ Render's free instance sleeps after inactivity and has limited memory. Cold star
 
 ## Repair and redeploy checklist
 
-The outer repository root is the authoritative deployment source. The legacy
-`Sentinel_RAG_LangGraph-main/` folder may contain local documents, `.env`, and
-installed dependencies. The Docker build now excludes that directory; do not
-delete the directory or its data. After verifying the root source, run the
-following from the outer repository root to stop tracking the duplicate copy
-without deleting local files:
+The repository now contains one canonical frontend and backend. The Render root remains `.` (Dockerfile copies only `backend/`); change the existing Vercel project's Root Directory to `frontend` before redeploying. Local configuration and data belong under `backend/`. Review the Git diff before committing; deploy both services from the same commit.
 
-```powershell
-git rm -r --cached -- Sentinel_RAG_LangGraph-main
-git add -A
-git diff --cached --stat
-git commit -m "Repair login and Gemini document retrieval"
-git push origin main
-```
-
-Review the staged changes before committing and never force-push. Deploy Render
-and Vercel from the same commit. Render uses repository root `.`; Vercel uses
-`lightrag_webui` as its Root Directory and `bun run build:vercel` as its command.
 The Vercel build now requires an HTTPS `VITE_BACKEND_URL` and stops instead of
 silently building a frontend pointing at itself. Set the actual production URL.
 
